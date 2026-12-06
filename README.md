@@ -12,6 +12,21 @@ python recommend.py --user 196 # top-10 movies for user 196
 
 `train.py` downloads the dataset from GroupLens into `data/ml-100k/` the first time it runs. It saves the trained models and a `results.json` file in `artifacts/`.
 
+## Web app
+
+```bash
+streamlit run app.py   # opens http://localhost:8501
+```
+
+The app has three tabs:
+- **Recommend for a user:** any of the 943 MovieLens users, with their favourite movies shown beside their recommendations.
+- **Movies like the ones I pick:** choose films you enjoy and get similar ones, based on the learned movie embeddings.
+- **How it works & results:** the model and the test-set metrics.
+
+On first launch it downloads the data and trains both models (about a minute), then caches everything.
+
+**Deploying for free:** push the repo to GitHub, then on [share.streamlit.io](https://share.streamlit.io) click **Create app**, pick the repo, and set the main file to `app.py`.
+
 ## How it works
 
 ```
@@ -76,7 +91,8 @@ Run `python train.py --help` to see every option.
 ```
 movie-recommender/
 ├── train.py              # train + evaluate, prints a results table, writes artifacts/results.json
-├── recommend.py          # top-N recommendations for a user
+├── recommend.py          # top-N recommendations for a user (command line)
+├── app.py                # Streamlit web app
 ├── recommender/
 │   ├── data.py           # download, load, id encoding, per-user train/val/test split
 │   ├── models.py         # BiasedMF, HybridNeuMF, MF warm start
