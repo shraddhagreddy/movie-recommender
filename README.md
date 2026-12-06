@@ -1,5 +1,10 @@
 # Hybrid Movie Recommender (MovieLens 100K)
 
+**🔗 Live demo: [movie-recommender-shraddha.streamlit.app](https://movie-recommender-shraddha.streamlit.app/)**
+
+<!-- To add a screenshot: save it as screenshot.png in this folder and delete the arrows around the next line -->
+![App screenshot](screenshot.png)
+
 A movie recommendation engine that combines **matrix factorisation** with a **neural network** (a hybrid Neural Matrix Factorisation / NeuMF model), trained on the MovieLens 100K dataset and evaluated with **RMSE** (rating accuracy) and **Precision@K** (top-K recommendation quality).
 
 ## Quick start
@@ -25,7 +30,7 @@ The app has three tabs:
 
 On first launch it downloads the data and trains both models (about a minute), then caches everything.
 
-**Deploying for free:** push the repo to GitHub, then on [share.streamlit.io](https://share.streamlit.io) click **Create app**, pick the repo, and set the main file to `app.py`.
+The app is deployed on Streamlit Community Cloud: **[movie-recommender-shraddha.streamlit.app](https://movie-recommender-shraddha.streamlit.app/)**. If it has been idle, it takes about a minute to wake up and retrain.
 
 ## How it works
 
@@ -63,7 +68,7 @@ Mean ± std over 3 random splits (seeds 42, 1, 2), K = 10, and a movie counts as
 | Biased matrix factorisation | 0.916 ± 0.004 | 0.723 ± 0.002 | **0.692 ± 0.005** | **0.855 ± 0.006** | 0.069 ± 0.000 | 0.052 ± 0.001 |
 | Hybrid NeuMF (MF + neural net) | **0.914 ± 0.004** | **0.719 ± 0.003** | 0.691 ± 0.004 | 0.853 ± 0.006 | 0.068 ± 0.001 | 0.052 ± 0.002 |
 
-*These runs used the ratings only (no genre features). The genre branch switches on automatically when `u.item` is present, so your numbers may differ slightly.*
+*These numbers come from the ratings only (no genre features). The genre branch switches on automatically when the full dataset is downloaded, so a fresh run of `python train.py` (and the live demo) may give slightly different numbers.*
 
 **The two Precision@K protocols**
 
@@ -105,3 +110,7 @@ movie-recommender/
 
 He, X., Liao, L., Zhang, H., Nie, L., Hu, X., & Chua, T.-S. (2017). *Neural Collaborative Filtering*. WWW '17.
 Dataset: F. Maxwell Harper and Joseph A. Konstan (2015). *The MovieLens Datasets: History and Context*. ACM TiiS.
+
+## Author
+
+Shraddha Girish Reddy · [LinkedIn](https://www.linkedin.com/in/shraddha-g-reddy-630b48246)
