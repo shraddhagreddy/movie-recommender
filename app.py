@@ -16,8 +16,11 @@ from recommender.data import GENRES, build_dataset
 from recommender.metrics import mae, ranking_full_catalog, ranking_on_test_items, rmse
 from recommender.models import build_model, init_from_mf
 from recommender.trainer import predict, train
+import ui
 
-st.set_page_config(page_title="Hybrid Movie Recommender", page_icon="🎬", layout="wide")
+st.set_page_config(page_title="Hybrid Movie Recommender", page_icon="🎬", layout="wide",
+                   initial_sidebar_state="collapsed")
+st.markdown(ui.CSS, unsafe_allow_html=True)
 
 
 @st.cache_resource(show_spinner="Downloading MovieLens 100K and training the models (first launch only, about a minute)...")
@@ -63,51 +66,65 @@ def load():
 
 ds, models, results, movies = load()
 
-st.title("🎬 Hybrid Movie Recommender")
-st.caption("Matrix factorisation + neural network (NeuMF) trained on MovieLens 100K "
-           f"({len(ds.train) + len(ds.val) + len(ds.test):,} ratings · {ds.n_users} users · "
-           f"{ds.n_items:,} movies)")
+REPO_URL = "https://github.com/shraddhagreddy/movie-recommender"
+PORTFOLIO_URL = "https://shraddhagreddy.github.io"
+
+n_ratings = len(ds.train) + len(ds.val) + len(ds.test)
+base_rmse = results.RMSE.iloc[0]
+best_rmse = results.RMSE.iloc[1:].min()
+st.markdown(ui.hero(n_ratings, ds.n_users, ds.n_items, 100 * (base_rmse - best_rmse) / base_rmse),
+            unsafe_allow_html=True)
 
 with st.sidebar:
-    st.header("Settings")
+    st.markdown("### Settings")
+    st.caption("These apply to both recommendation tabs.")
     model_name = st.radio("Model", list(models), index=0)
     n = st.slider("Number of recommendations", 5, 25, 10)
     min_ratings = st.slider("Only recommend movies with at least this many ratings", 1, 100, 20,
                             help="Filters out obscure films whose predicted score rests on one or two ratings.")
 
 model = models[model_name]
-tab_user, tab_like, tab_about = st.tabs(["👤 Recommend for a user", "❤️ Movies like the ones I pick",
-                                         "📊 How it works & results"])
+tab_user, tab_like, tab_about = st.tabs(["For a viewer", "More like these", "How it works"])
 
 with tab_user:
-    st.write("Each of the 943 MovieLens users rated at least 20 movies. Pick one to see what the "
-             "model recommends for them, next to the movies they actually loved.")
-    user_id = st.number_input("MovieLens user id", min_value=1, max_value=ds.n_users, value=196)
+    st.markdown('<p class="mr-lead">Each of the 943 MovieLens viewers rated at least 20 movies. Pick one '
+                "to see what the model recommends, next to the films they loved most. "
+                "Open the sidebar (top left) to switch models or change how many results you get.</p>",
+                unsafe_allow_html=True)
+    pick_col, _ = st.columns([1, 2])
+    with pick_col:
+        user_id = st.number_input("Viewer id (1 to 943)", min_value=1, max_value=ds.n_users, value=196)
     u = ds.user2idx[int(user_id)]
     seen = ds.train[ds.train.user == u]
     scores = predict(model, np.full(ds.n_items, u), np.arange(ds.n_items))
     mask = (~movies.item.isin(seen.item)) & (movies.n_ratings >= min_ratings)
     recs = movies[mask].assign(predicted=scores[mask.values]).nlargest(n, "predicted")
 
-    left, right = st.columns(2)
+    left, right = st.columns(2, gap="large")
     with left:
-        st.subheader("Their favourite movies")
+        st.markdown(f'<div class="mr-h">Viewer {int(user_id)} loved</div>'
+                    '<p class="mr-note">Their highest-rated films in the training data</p>',
+                    unsafe_allow_html=True)
         fav = seen.sort_values("rating", ascending=False).head(10).merge(movies, on="item")
-        st.dataframe(fav[["title", "genres", "rating"]].rename(columns=str.capitalize),
-                     hide_index=True, width="stretch")
+        rows = [ui.movie_row(i + 1, r.title, r.genres, ui.stars(r.rating))
+                for i, r in enumerate(fav.itertuples())]
+        st.markdown(ui.movie_list(rows), unsafe_allow_html=True)
     with right:
-        st.subheader(f"Top {n} recommendations")
-        out = recs[["title", "genres", "predicted"]].copy()
-        out["predicted"] = out.predicted.round(2)
-        st.dataframe(out.rename(columns={"title": "Title", "genres": "Genres",
-                                         "predicted": "Predicted rating"}),
-                     hide_index=True, width="stretch")
+        st.markdown(f'<div class="mr-h">Top {n} picks for them</div>'
+                    f'<p class="mr-note">Films they haven\'t rated yet, ranked by {model_name}</p>',
+                    unsafe_allow_html=True)
+        rows = [ui.movie_row(i + 1, r.title, r.genres,
+                             ui.score_block(r.predicted, "predicted", (r.predicted - 1) / 4))
+                for i, r in enumerate(recs.itertuples())]
+        st.markdown(ui.movie_list(rows), unsafe_allow_html=True)
 
 with tab_like:
-    st.write("Pick a few movies you enjoy. The app finds movies whose learned "
-             "matrix-factorisation embeddings are closest to them (item-to-item similarity).")
+    st.markdown('<p class="mr-lead">Pick a few films you enjoy. The app finds the films whose learned '
+                "embeddings sit closest to yours (item-to-item similarity from the matrix "
+                "factorisation model).</p>", unsafe_allow_html=True)
     popular = movies[movies.n_ratings >= 50].sort_values("n_ratings", ascending=False)
-    picks = st.multiselect("Movies you like", popular.title.tolist(), max_selections=10)
+    picks = st.multiselect("Films you like", popular.title.tolist(), max_selections=10,
+                           placeholder="Start typing a title, for example Star Wars")
     if picks:
         Q = models["Matrix factorisation"].Q.weight.detach().numpy()
         Qn = Q / (np.linalg.norm(Q, axis=1, keepdims=True) + 1e-9)
@@ -115,23 +132,40 @@ with tab_like:
         sim = Qn @ Qn[chosen].mean(0)
         cand = movies[(~movies.item.isin(chosen)) & (movies.n_ratings >= min_ratings)]
         cand = cand.assign(similarity=sim[cand.item.values]).nlargest(n, "similarity")
-        st.dataframe(cand[["title", "genres", "avg_rating", "similarity"]].round(3).rename(
-            columns={"title": "Title", "genres": "Genres", "avg_rating": "Avg rating",
-                     "similarity": "Similarity"}), hide_index=True, width="stretch")
+        st.markdown(f'<div class="mr-h">{len(cand)} films like your picks</div>'
+                    '<p class="mr-note">Similarity runs from 0 to 1; the bar shows it</p>',
+                    unsafe_allow_html=True)
+        rows = [ui.movie_row(i + 1, r.title, r.genres,
+                             ui.score_block(r.similarity, f"avg {r.avg_rating:.1f}★", r.similarity))
+                for i, r in enumerate(cand.itertuples())]
+        st.markdown(ui.movie_list(rows), unsafe_allow_html=True)
     else:
-        st.info("Choose one or more movies above to get recommendations.")
+        st.markdown('<div class="mr-empty">Choose one or more films above to get recommendations.</div>',
+                    unsafe_allow_html=True)
 
 with tab_about:
-    st.subheader("Model")
-    st.markdown(
-        "- **Matrix factorisation:** `rating ≈ global mean + user bias + movie bias + user·movie factors`\n"
-        "- **Hybrid NeuMF:** a GMF branch (matrix factorisation) and an MLP branch that learns non-linear "
-        "user–movie interactions, fused by a final layer. Genre features feed into the item side. "
-        "The GMF branch is warm-started from the trained MF model (He et al., 2017).\n"
-        "- **Training:** Adam, MSE loss, L2 regularisation and early stopping on a validation split.\n"
-        "- **Evaluation:** 20% of each user's ratings are held out. A movie counts as relevant if it was rated ≥ 4.")
-    st.subheader("Test-set results")
-    st.dataframe(results.round(4), hide_index=True, width="stretch")
-    st.caption("“Held-out movies” ranks each user's test movies. “Full catalogue” ranks every unseen "
+    st.markdown('<div class="mr-h">The model</div>', unsafe_allow_html=True)
+    st.markdown("""
+<div class="mr-cards">
+  <div class="mr-card"><h4>Matrix factorisation</h4><p>rating ≈ global mean + user bias + movie bias
+  + user · movie factors. The classic baseline.</p></div>
+  <div class="mr-card"><h4>Hybrid NeuMF</h4><p>A matrix factorisation branch and a neural branch that
+  learns non-linear user–movie patterns, fused by a final layer. Genres feed into the movie side.</p></div>
+  <div class="mr-card"><h4>Training</h4><p>Adam, MSE loss, L2 regularisation and early stopping on a
+  validation split. The hybrid starts from the trained MF weights (He et al., 2017).</p></div>
+  <div class="mr-card"><h4>Evaluation</h4><p>20% of each viewer's ratings are held out. A film counts
+  as relevant if it was rated 4 or higher.</p></div>
+</div>""", unsafe_allow_html=True)
+    st.markdown('<div class="mr-h" style="margin-top:22px">Test-set results</div>'
+                '<p class="mr-note">Best value in each column is highlighted. Lower is better for RMSE and MAE.</p>',
+                unsafe_allow_html=True)
+    table = results.rename(columns={
+        "Precision@10 (held-out movies)": "P@10 held-out",
+        "NDCG@10 (held-out movies)": "NDCG@10 held-out",
+        "Precision@10 (full catalogue)": "P@10 full catalogue"})
+    st.markdown(ui.results_table(table, {"RMSE", "MAE"}), unsafe_allow_html=True)
+    st.caption("“Held-out” ranks each viewer's test movies. “Full catalogue” ranks every unseen "
                "movie, which is much harder. Popularity is a strong baseline there because rating-trained "
                "models over-score rarely rated films.")
+
+st.markdown(ui.footer(REPO_URL, PORTFOLIO_URL), unsafe_allow_html=True)
