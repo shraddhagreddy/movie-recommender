@@ -1,6 +1,6 @@
 """Train and evaluate the recommenders on MovieLens 100K.
 
-    python train.py                 # trains MF, then the hybrid NeuMF; prints a results table
+    python train.py                 # trains MF, the hybrid NeuMF and BPR; prints a results table
     python train.py --k 5 --seed 7
 """
 from __future__ import annotations
@@ -12,6 +12,7 @@ import os
 import numpy as np
 import torch
 
+from recommender.bpr import BPRMF, train_bpr
 from recommender.data import build_dataset
 from recommender.metrics import mae, ranking_full_catalog, ranking_on_test_items, rmse
 from recommender.models import build_model, init_from_mf
@@ -42,6 +43,12 @@ def main():
     ap.add_argument("--no-pretrain", action="store_true",
                     help="train the hybrid from scratch instead of warm-starting from MF")
     ap.add_argument("--no-genres", action="store_true", help="hybrid model without genre features")
+    ap.add_argument("--bpr-dim", type=int, default=64, help="latent factor size for BPR")
+    ap.add_argument("--bpr-lr", type=float, default=5e-3)
+    ap.add_argument("--bpr-reg", type=float, default=1e-4, help="L2 on BPR embeddings used per batch")
+    ap.add_argument("--bpr-epochs", type=int, default=100,
+                    help="max epochs (early stopping on validation Recall@K)")
+    ap.add_argument("--no-bpr", action="store_true", help="skip the BPR ranking model")
     ap.add_argument("--k", type=int, default=10)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out", default="artifacts")
@@ -91,6 +98,19 @@ def main():
                         seed=args.seed)
     label = "Hybrid NeuMF (MF + neural net" + (" + genres)" if neumf.genres is not None else ")")
     finish("neumf", label, neumf, hist)
+
+    if not args.no_bpr:
+        print("\nTraining BPR (ranking loss on implicit feedback) ...")
+        bpr = BPRMF(ds.n_users, ds.n_items, dim=args.bpr_dim)
+        bpr, hist = train_bpr(bpr, ds, epochs=args.bpr_epochs, lr=args.bpr_lr, reg=args.bpr_reg,
+                              k=args.k, seed=args.seed)
+        scores = bpr.score_matrix()
+        # BPR scores are not star ratings, so it is only judged on the ranking protocol
+        res = evaluate("BPR matrix factorisation (ranking loss)", lambda u: scores[u], None, ds, args.k)
+        res["epochs_trained"] = len(hist)
+        results.append(res)
+        torch.save({"state_dict": bpr.state_dict(), "model": "bpr", "args": vars(args)},
+                   os.path.join(args.out, "bpr.pt"))
 
     with open(os.path.join(args.out, "results.json"), "w") as f:
         json.dump(results, f, indent=2)

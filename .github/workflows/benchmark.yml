@@ -1,0 +1,30 @@
+name: benchmark
+
+# Trains every model on MovieLens 100K over three random splits and posts the
+# results table in the run summary. Runs when the models or training code change,
+# or by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    paths: ["recommender/**", "train.py", "tools/benchmark.py"]
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install numpy pandas
+      - name: Train and evaluate (seeds 42, 1, 2)
+        run: python tools/benchmark.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: |
+            artifacts/benchmark.md
+            artifacts/seed*/results.json
