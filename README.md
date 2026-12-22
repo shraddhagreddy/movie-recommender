@@ -128,4 +128,4 @@ Dataset: F. Maxwell Harper and Joseph A. Konstan (2015). *The MovieLens Datasets
 
 ## Author
 
-Shraddha Girish Reddy · [LinkedIn](https://www.linkedin.com/in/shraddha-g-reddy-630b48246)
+Shraddha Girish Reddy · [LinkedIn](https://www.linkedin.com/in/shraddha-girish-reddy-630b48246)
