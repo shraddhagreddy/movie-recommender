@@ -6,7 +6,7 @@ name: benchmark
 on:
   workflow_dispatch:
   push:
-    paths: ["recommender/**", "train.py", "tools/benchmark.py"]
+    paths: ["recommender/**", "train.py", "tools/benchmark.py", ".github/workflows/benchmark.yml"]
 
 jobs:
   benchmark:
