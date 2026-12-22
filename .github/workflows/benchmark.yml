@@ -23,7 +23,11 @@ jobs:
       - name: Download MovieLens 100K
         run: |
           mkdir -p data
-          curl -fsSL --retry 3 -o data/ml-100k.zip https://files.grouplens.org/datasets/movielens/ml-100k.zip
+          # files.grouplens.org serves an incomplete certificate chain, which the
+          # runner cannot verify. The download is checked against the MD5 that
+          # GroupLens publishes for this file instead, so a changed file fails the job.
+          curl -fsSL --retry 3 --insecure -o data/ml-100k.zip https://files.grouplens.org/datasets/movielens/ml-100k.zip
+          echo "0e33842e24a9c977be4e0107933c0723  data/ml-100k.zip" | md5sum -c -
           unzip -q data/ml-100k.zip -d data
       - name: Train and evaluate (seeds 42, 1, 2)
         run: python tools/benchmark.py
