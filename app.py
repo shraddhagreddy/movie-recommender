@@ -12,6 +12,7 @@ import pandas as pd
 import streamlit as st
 import torch
 
+from recommender.bpr import BPRMF, train_bpr
 from recommender.data import GENRES, build_dataset
 from recommender.metrics import mae, ranking_full_catalog, ranking_on_test_items, rmse
 from recommender.models import build_model, init_from_mf
@@ -23,13 +24,15 @@ st.set_page_config(page_title="Hybrid Movie Recommender", page_icon="🎬", layo
 st.markdown(ui.CSS, unsafe_allow_html=True)
 
 
-@st.cache_resource(show_spinner="Downloading MovieLens 100K and training the models (first launch only, about a minute)...")
+@st.cache_resource(show_spinner="Downloading MovieLens 100K and training the three models (first launch only, about a minute)...")
 def load():
     torch.manual_seed(42)
     ds = build_dataset("data", seed=42)
     mf, _ = train(build_model("mf", ds), ds, lr=2e-3, reg=0.1, verbose=False)
     neumf = init_from_mf(build_model("neumf", ds, dropout=0.2), mf)
     neumf, _ = train(neumf, ds, lr=1e-3, reg=0.05, verbose=False)
+    bpr, _ = train_bpr(BPRMF(ds.n_users, ds.n_items, dim=64), ds, verbose=False)
+    bpr_scores = bpr.score_matrix()
 
     items = np.arange(ds.n_items)
     rows = []
@@ -40,13 +43,20 @@ def load():
     for name, m in [("Matrix factorisation", mf), ("Hybrid NeuMF", neumf)]:
         p = predict(m, ds.test.user.values, ds.test.item.values)
         candidates.append((name, p, lambda u, m=m: predict(m, np.full(ds.n_items, u), items)))
+    # BPR ranks movies instead of predicting stars, so it has no rating error
+    candidates.append(("Ranking model (BPR)", None, lambda u: bpr_scores[u]))
     for name, p, score_fn in candidates:
-        ti = ranking_on_test_items(ds.test, p, k=10)
         fc = ranking_full_catalog(score_fn, ds.train, ds.test, ds.n_items, k=10)
-        rows.append({"Model": name, "RMSE": rmse(ds.test.rating, p), "MAE": mae(ds.test.rating, p),
-                     "Precision@10 (held-out movies)": ti["precision@10"],
-                     "NDCG@10 (held-out movies)": ti["ndcg@10"],
-                     "Precision@10 (full catalogue)": fc["precision@10"]})
+        row = {"Model": name, "RMSE": np.nan, "MAE": np.nan,
+               "Precision@10 (held-out movies)": np.nan, "NDCG@10 (held-out movies)": np.nan,
+               "Precision@10 (full catalogue)": fc["precision@10"],
+               "Recall@10 (full catalogue)": fc["recall@10"]}
+        if p is not None:
+            ti = ranking_on_test_items(ds.test, p, k=10)
+            row.update({"RMSE": rmse(ds.test.rating, p), "MAE": mae(ds.test.rating, p),
+                        "Precision@10 (held-out movies)": ti["precision@10"],
+                        "NDCG@10 (held-out movies)": ti["ndcg@10"]})
+        rows.append(row)
 
     idx2item = {v: k for k, v in ds.item2idx.items()}
     movies = pd.DataFrame({"item": items, "item_id": [idx2item[i] for i in items]})
@@ -61,7 +71,8 @@ def load():
     stats = all_ratings.groupby("item").rating.agg(["count", "mean"])
     movies["n_ratings"] = movies.item.map(stats["count"]).fillna(0).astype(int)
     movies["avg_rating"] = movies.item.map(stats["mean"]).round(2)
-    return ds, {"Hybrid NeuMF": neumf, "Matrix factorisation": mf}, pd.DataFrame(rows), movies
+    models = {"Ranking model (BPR)": bpr, "Hybrid NeuMF": neumf, "Matrix factorisation": mf}
+    return ds, models, pd.DataFrame(rows), movies
 
 
 ds, models, results, movies = load()
@@ -78,7 +89,9 @@ st.markdown(ui.hero(n_ratings, ds.n_users, ds.n_items, 100 * (base_rmse - best_r
 with st.sidebar:
     st.markdown("### Settings")
     st.caption("These apply to both recommendation tabs.")
-    model_name = st.radio("Model", list(models), index=0)
+    model_name = st.radio("Model", list(models), index=0,
+                          help="The ranking model is best at choosing which films to show. "
+                               "The other two predict star ratings.")
     n = st.slider("Number of recommendations", 5, 25, 10)
     min_ratings = st.slider("Only recommend movies with at least this many ratings", 1, 100, 20,
                             help="Filters out obscure films whose predicted score rests on one or two ratings.")
@@ -96,9 +109,16 @@ with tab_user:
         user_id = st.number_input("Viewer id (1 to 943)", min_value=1, max_value=ds.n_users, value=196)
     u = ds.user2idx[int(user_id)]
     seen = ds.train[ds.train.user == u]
-    scores = predict(model, np.full(ds.n_items, u), np.arange(ds.n_items))
+    is_ranker = isinstance(model, BPRMF)
+    if is_ranker:
+        scores = model.score_matrix()[u]
+    else:
+        scores = predict(model, np.full(ds.n_items, u), np.arange(ds.n_items))
     mask = (~movies.item.isin(seen.item)) & (movies.n_ratings >= min_ratings)
     recs = movies[mask].assign(predicted=scores[mask.values]).nlargest(n, "predicted")
+    if is_ranker:  # show how strongly each pick beats the other candidates, from 0 to 1
+        cand = scores[mask.values]
+        recs = recs.assign(match=[(cand < s).mean() for s in recs.predicted])
 
     left, right = st.columns(2, gap="large")
     with left:
@@ -113,9 +133,14 @@ with tab_user:
         st.markdown(f'<div class="mr-h">Top {n} picks for them</div>'
                     f'<p class="mr-note">Films they haven\'t rated yet, ranked by {model_name}</p>',
                     unsafe_allow_html=True)
-        rows = [ui.movie_row(i + 1, r.title, r.genres,
-                             ui.score_block(r.predicted, "predicted", (r.predicted - 1) / 4))
-                for i, r in enumerate(recs.itertuples())]
+        if is_ranker:
+            rows = [ui.movie_row(i + 1, r.title, r.genres,
+                                 ui.score_block(r.match, "match", r.match))
+                    for i, r in enumerate(recs.itertuples())]
+        else:
+            rows = [ui.movie_row(i + 1, r.title, r.genres,
+                                 ui.score_block(r.predicted, "predicted", (r.predicted - 1) / 4))
+                    for i, r in enumerate(recs.itertuples())]
         st.markdown(ui.movie_list(rows), unsafe_allow_html=True)
 
 with tab_like:
@@ -151,21 +176,26 @@ with tab_about:
   + user · movie factors. The classic baseline.</p></div>
   <div class="mr-card"><h4>Hybrid NeuMF</h4><p>A matrix factorisation branch and a neural branch that
   learns non-linear user–movie patterns, fused by a final layer. Genres feed into the movie side.</p></div>
+  <div class="mr-card"><h4>Ranking model (BPR)</h4><p>Trained to rank, not to predict stars: for
+  every film a viewer rated, it learns to score it above a film they haven't rated (Rendle et al., 2009).
+  It is the best of the three at picking films from the whole catalogue.</p></div>
   <div class="mr-card"><h4>Training</h4><p>Adam, MSE loss, L2 regularisation and early stopping on a
   validation split. The hybrid starts from the trained MF weights (He et al., 2017).</p></div>
   <div class="mr-card"><h4>Evaluation</h4><p>20% of each viewer's ratings are held out. A film counts
   as relevant if it was rated 4 or higher.</p></div>
 </div>""", unsafe_allow_html=True)
     st.markdown('<div class="mr-h" style="margin-top:22px">Test-set results</div>'
-                '<p class="mr-note">Best value in each column is highlighted. Lower is better for RMSE and MAE.</p>',
+                '<p class="mr-note">Best value in each column is highlighted. Lower is better for RMSE and MAE. A dash means the measure doesn\'t apply.</p>',
                 unsafe_allow_html=True)
     table = results.rename(columns={
         "Precision@10 (held-out movies)": "P@10 held-out",
         "NDCG@10 (held-out movies)": "NDCG@10 held-out",
-        "Precision@10 (full catalogue)": "P@10 full catalogue"})
+        "Precision@10 (full catalogue)": "P@10 full catalogue",
+        "Recall@10 (full catalogue)": "R@10 full catalogue"})
     st.markdown(ui.results_table(table, {"RMSE", "MAE"}), unsafe_allow_html=True)
     st.caption("“Held-out” ranks each viewer's test movies. “Full catalogue” ranks every unseen "
                "movie, which is much harder. Popularity is a strong baseline there because rating-trained "
-               "models over-score rarely rated films.")
+               "models over-score rarely rated films. The ranking model is trained for exactly this "
+               "task, which is why it wins there.")
 
 st.markdown(ui.footer(REPO_URL, PORTFOLIO_URL), unsafe_allow_html=True)

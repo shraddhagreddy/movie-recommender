@@ -1,0 +1,30 @@
+name: demo app
+
+# Runs the Streamlit demo headless (no browser) and fails if any page errors.
+on:
+  workflow_dispatch:
+  push:
+    paths: ["app.py", "ui.py", "recommender/**", "tools/app_smoke.py", ".github/workflows/demo.yml"]
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install numpy pandas streamlit
+      - name: Download MovieLens 100K
+        run: |
+          mkdir -p data
+          # Same check as the benchmark workflow: the server's certificate chain is
+          # incomplete, so the file is verified against GroupLens's published MD5.
+          curl -fsSL --retry 3 --insecure -o data/ml-100k.zip https://files.grouplens.org/datasets/movielens/ml-100k.zip
+          echo "0e33842e24a9c977be4e0107933c0723  data/ml-100k.zip" | md5sum -c -
+          unzip -q data/ml-100k.zip -d data
+      - name: Run the app headless
+        run: python tools/app_smoke.py

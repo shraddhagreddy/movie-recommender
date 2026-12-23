@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from html import escape
 
+import pandas as pd
+
 ACCENT = "#e0457b"
 
 CSS = """
@@ -216,6 +218,9 @@ def results_table(df, lower_better: set[str]) -> str:
     for _, r in df.iterrows():
         cells = [f"<td><b>{escape(str(r[cols[0]]))}</b></td>"]
         for c in cols[1:]:
+            if pd.isna(r[c]):  # e.g. BPR has no RMSE: it scores rankings, not star ratings
+                cells.append('<td class="na">–</td>')
+                continue
             cls = ' class="best"' if r[c] == best[c] else ""
             cells.append(f"<td{cls}>{r[c]:.3f}</td>")
         body.append(f"<tr>{''.join(cells)}</tr>")
