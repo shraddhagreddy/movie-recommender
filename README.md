@@ -1,6 +1,6 @@
 # Hybrid Movie Recommender (MovieLens 100K)
 
-[![tests](https://github.com/shraddhagreddy/movie-recommender/actions/workflows/tests.yml/badge.svg)](https://github.com/shraddhagreddy/movie-recommender/actions/workflows/tests.yml) [![benchmark](https://github.com/shraddhagreddy/movie-recommender/actions/workflows/benchmark.yml/badge.svg)](https://github.com/shraddhagreddy/movie-recommender/actions/workflows/benchmark.yml)
+[![tests](https://github.com/shraddhagreddy/movie-recommender/actions/workflows/tests.yml/badge.svg)](https://github.com/shraddhagreddy/movie-recommender/actions/workflows/tests.yml) [![benchmark](https://github.com/shraddhagreddy/movie-recommender/actions/workflows/benchmark.yml/badge.svg)](https://github.com/shraddhagreddy/movie-recommender/actions/workflows/benchmark.yml) [![demo app](https://github.com/shraddhagreddy/movie-recommender/actions/workflows/demo.yml/badge.svg)](https://github.com/shraddhagreddy/movie-recommender/actions/workflows/demo.yml)
 
 **🔗 Live demo: [movie-recommender-shraddha.streamlit.app](https://movie-recommender-shraddha.streamlit.app/)**
 
@@ -25,12 +25,12 @@ python recommend.py --user 196 # top-10 movies for user 196
 streamlit run app.py   # opens http://localhost:8501
 ```
 
-The app has three tabs:
+The app has three tabs, and a sidebar to switch between the three models (the BPR ranking model is the default, because it is the best at picking films):
 - **Recommend for a user:** any of the 943 MovieLens users, with their favourite movies shown beside their recommendations.
 - **Movies like the ones I pick:** choose films you enjoy and get similar ones, based on the learned movie embeddings.
 - **How it works & results:** the model and the test-set metrics.
 
-On first launch it downloads the data and trains both models (about a minute), then caches everything.
+On first launch it downloads the data and trains all three models (about a minute), then caches everything. The `demo app` workflow runs the app headless with Streamlit's AppTest on every change, so a broken page fails on GitHub before it reaches the live demo.
 
 The app is deployed on Streamlit Community Cloud: **[movie-recommender-shraddha.streamlit.app](https://movie-recommender-shraddha.streamlit.app/)**. If it has been idle, it takes about a minute to wake up and retrain.
 
@@ -115,6 +115,7 @@ movie-recommender/
 │   ├── bpr.py            # BPR ranking model, negative sampling, training on Recall@K
 │   └── metrics.py        # RMSE, MAE, Precision/Recall/NDCG@K
 ├── tools/benchmark.py    # runs train.py over several seeds and reports mean ± std
+├── tools/app_smoke.py    # runs the Streamlit app headless and checks every model renders
 ├── tests/                # pytest: metrics, data split, BPR
 ├── .github/workflows/    # tests on every push; benchmark when the models change
 └── requirements.txt
