@@ -7,7 +7,7 @@ Uses Streamlit's built-in AppTest, so no browser is needed. It loads the app
 """
 from streamlit.testing.v1 import AppTest
 
-at = AppTest.from_file("app.py", default_timeout=600).run()
+at = AppTest.from_file("../app.py", default_timeout=600).run()
 assert not at.exception, at.exception
 
 models = at.sidebar.radio[0].options
