@@ -1,8 +1,11 @@
 """Loading, encoding and splitting the MovieLens 100K dataset."""
 from __future__ import annotations
 
+import hashlib
 import io
 import os
+import ssl
+import urllib.error
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -11,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 ML100K_URL = "https://files.grouplens.org/datasets/movielens/ml-100k.zip"
+ML100K_MD5 = "0e33842e24a9c977be4e0107933c0723"  # published by GroupLens next to the zip
 GENRES = [
     "unknown", "Action", "Adventure", "Animation", "Children's", "Comedy", "Crime",
     "Documentary", "Drama", "Fantasy", "Film-Noir", "Horror", "Musical", "Mystery",
@@ -25,9 +29,32 @@ def download_ml100k(data_dir: str = "data") -> str:
         return target
     os.makedirs(data_dir, exist_ok=True)
     print(f"Downloading MovieLens 100K from {ML100K_URL} ...")
-    with urllib.request.urlopen(ML100K_URL) as resp:
-        zipfile.ZipFile(io.BytesIO(resp.read())).extractall(data_dir)
+    zipfile.ZipFile(io.BytesIO(_fetch_ml100k())).extractall(data_dir)
     return target
+
+
+def _fetch_ml100k() -> bytes:
+    """Download the zip and check it against the MD5 that GroupLens publishes.
+
+    The GroupLens server sometimes sends an incomplete certificate chain, which
+    some machines (GitHub's runners, for one) cannot verify. In that case the file
+    is fetched without certificate checks, and the MD5 check guarantees it is the
+    genuine, unchanged dataset; anything else is rejected.
+    """
+    try:
+        with urllib.request.urlopen(ML100K_URL, timeout=60) as resp:
+            data = resp.read()
+    except urllib.error.URLError as err:
+        if not isinstance(err.reason, ssl.SSLCertVerificationError):
+            raise
+        print("  certificate chain could not be verified; checking the file's MD5 instead")
+        with urllib.request.urlopen(ML100K_URL, timeout=60,
+                                    context=ssl._create_unverified_context()) as resp:
+            data = resp.read()
+    digest = hashlib.md5(data).hexdigest()
+    if digest != ML100K_MD5:
+        raise RuntimeError(f"MovieLens download has MD5 {digest}, expected {ML100K_MD5}")
+    return data
 
 
 def load_ratings(ml_dir: str) -> pd.DataFrame:
